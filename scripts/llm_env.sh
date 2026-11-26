@@ -5,6 +5,10 @@
 # the provider's model name. Nothing changes when LLM_BASE_URL is empty.
 # Results depend on how well that model reads screenshots and reasons:
 # see docs/cheaper-models.md.
+# A token pasted from a narrow terminal can carry a line break: drop any whitespace in it
+if [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
+  CLAUDE_CODE_OAUTH_TOKEN=$(printf '%s' "$CLAUDE_CODE_OAUTH_TOKEN" | tr -d '[:space:]'); export CLAUDE_CODE_OAUTH_TOKEN
+fi
 if [ -n "${LLM_BASE_URL:-}" ]; then
   if [ -z "${LLM_API_KEY:-}" ]; then
     echo "llm_base_url is set, but the LLM_API_KEY secret is empty" >&2
