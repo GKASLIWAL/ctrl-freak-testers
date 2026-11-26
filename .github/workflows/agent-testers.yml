@@ -244,7 +244,7 @@ jobs:
       - name: Decrypt APK
         env: { ARTIFACT_PASSPHRASE: "${{ secrets.ARTIFACT_PASSPHRASE }}" }
         run: openssl enc -d -aes-256-cbc -pbkdf2 -in app.apk.enc -out app.apk -pass env:ARTIFACT_PASSPHRASE
-      - run: pip install -q pillow && npm install -g --silent @anthropic-ai/claude-code
+      - run: pip install -q pillow==12.0.0 && npm install -g --silent @anthropic-ai/claude-code@2.1.332
 
       # The emulator resolves DNS through the host (-dns-server 127.0.0.1):
       # dnsmasq answers 0.0.0.0 for blocked hosts, iptables drops their real IPs.
@@ -382,8 +382,8 @@ jobs:
       - name: Tools (AXe, Pillow, Claude Code)
         run: |
           brew install -q cameroncooke/axe/axe
-          python3 -m pip install -q --break-system-packages pillow
-          npm install -g --silent @anthropic-ai/claude-code
+          python3 -m pip install -q --break-system-packages pillow==12.0.0
+          npm install -g --silent @anthropic-ai/claude-code@2.1.332
 
       # The simulator uses the Mac's network: /etc/hosts + pf block the hosts.
       - name: Block analytics and ad hosts
@@ -472,9 +472,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Tools (Playwright with WebKit and Chromium, Claude Code)
         run: |
-          python3 -m pip install -q playwright==1.58.0 pillow
+          python3 -m pip install -q playwright==1.58.0 pillow==12.0.0
           python3 -m playwright install --with-deps webkit chromium > /dev/null
-          npm install -g --silent @anthropic-ai/claude-code
+          npm install -g --silent @anthropic-ai/claude-code@2.1.332
 
       # The browser also blocks these hosts itself (scripts/web/browser.py), but its routes miss the
       # target of a redirect: /etc/hosts and the firewall close that gap, like on the other runners.
@@ -523,3 +523,28 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "results-${{ matrix.persona }}", path: results.enc/, retention-days: 14 }
+
+  # Added for GKASLIWAL/ctrl-freak-testers: copies the encrypted results to a branch,
+  # so they can be fetched with git. They stay encrypted (only the private key holder reads them).
+  publish-results:
+    needs: [android, ios]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: "results-*", path: enc }
+      - name: Push the encrypted results to branch results-<run id>
+        env: { RUN_ID: "${{ github.run_id }}", REPO: "${{ github.repository }}", TOKEN: "${{ github.token }}" }
+        run: |
+          set -euo pipefail
+          cd enc
+          # GitHub refuses files over 100 MB: cut big ones into 90 MB parts (join with cat)
+          find . -type f -size +90M -print0 | while IFS= read -r -d '' f; do split -b 90m -d "$f" "$f.part"; rm "$f"; done
+          git init -q -b "results-$RUN_ID"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -qm "Encrypted results of run $RUN_ID"
+          git push -q "https://x-access-token:${TOKEN}@github.com/${REPO}.git" "HEAD:refs/heads/results-$RUN_ID"
